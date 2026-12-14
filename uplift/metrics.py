@@ -46,6 +46,9 @@ def cumulative_gain(y, t, score, fractions: np.ndarray | None = None, seed: int 
 def qini_coefficient(y, t, score, seed: int = 0, order: np.ndarray | None = None, per: float = 1000.0) -> float:
     """Area between the cumulative-gain curve and the straight 'treat everyone in random order' line.
 
+    This is the uplift (cumulative gain) curve, difference in means in the top k times k, not Radcliffe's
+    original Qini curve, which rescales by the control count. The name "Qini" is used for short.
+
     Gain is expressed per `per` customers and the area is over depth 0..1, so the unit is
     extra outcomes per 1,000 customers, averaged over depth.
     """
@@ -78,6 +81,9 @@ def breakeven_cost_per_email(value, t, score, k: float, seed: int = 0, order: np
     Net value of a policy = extra value it creates - cost * e-mails sent. Setting the top-k policy equal to
     'e-mail everyone' gives cost = (G(1) - G(k)) / (n - k * n), where G is the cumulative gain in `value` units.
     A value below zero means the top-k policy already creates more value than e-mailing everyone.
+    `value` is revenue (spend), so this is a revenue break-even. At a margin m the cost-per-e-mail break-even
+    is m times this number, because the formula is linear in value.
+    The curve rounds k to the nearest customer and `uplift_at_k` rounds up, so the two can differ by one customer.
     """
     n = len(value)
     f, g = cumulative_gain(value, t, score, fractions=np.array([k, 1.0]), seed=seed, order=order)

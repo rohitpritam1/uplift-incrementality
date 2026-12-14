@@ -15,17 +15,31 @@ import numpy as np
 import pandas as pd
 
 from . import observational as obs_mod
-from .data import features
 from . import part1, plots
-from .data import load
+from .data import features, load
+from .fetch import SHA256 as DATA_SHA256
 from .metrics import breakeven_cost_per_email, cumulative_gain, order_by_score
 from .pipeline import holdout_summary, run_split
-from .stats import bootstrap_diff_in_means
 
 ROOT = Path(__file__).resolve().parent.parent
 LABELS = {"t_logit": "T-learner (logistic)", "t_gb": "T-learner (gradient boosting)", "s_logit": "S-learner (logistic)",
           "class_transform": "Class transformation (logistic)", "x_learner": "X-learner (gradient boosting)",
           "response_model": "Response model (the common mistake)", "rule_of_thumb": "Rule of thumb (recent, high-value first)"}
+
+
+def spend_uplift_per_1000(spend, t, score, depth: float) -> float:
+    """Extra spend per 1,000 e-mails when the top `depth` share by score is e-mailed."""
+    top = order_by_score(score, 0)[: int(np.ceil(depth * len(spend)))]
+    s_top, t_top = spend[top], t[top]
+    return 1000 * (s_top[t_top == 1].mean() - s_top[t_top == 0].mean())
+
+
+def environment() -> dict:
+    import platform
+    import scipy, sklearn
+    return {"python": platform.python_version(), "numpy": np.__version__, "pandas": pd.__version__,
+            "scipy": scipy.__version__, "scikit_learn": sklearn.__version__, "data_sha256": DATA_SHA256,
+            "llm_models": "none (no LLM calls)"}
 
 
 def clean(o):
@@ -111,10 +125,7 @@ def bootstrap_part3(res: dict, n_boot: int = 500, seed: int = 0) -> dict:
             draws["qini_" + n].append(summ["qini"])
             for dd in depths:
                 draws[f"up_{n}_{dd}"].append(summ["uplift_per_1000_emails"][dd])
-            k = int(np.ceil(d * len(yb)))
-            top = order_by_score(sc, 0)[:k]
-            sy, st = sb[top], tb[top]
-            draws[f"spend_up_{n}_{d}"].append(1000 * (sy[st == 1].mean() - sy[st == 0].mean()))
+            draws[f"spend_up_{n}_{d}"].append(spend_uplift_per_1000(sb, tb, sc, d))
             f, g = cumulative_gain(yb, tb, sc, fractions=np.array([d, 1.0]))
             draws[f"share_{n}"].append(g[0] / g[1] if g[1] != 0 else np.nan)
             if n == chosen:
@@ -211,9 +222,7 @@ def main():
     ys, ts = ho["spend"].to_numpy(), ho["email"].to_numpy()
     sec = {}
     for n in ["response_model", "rule_of_thumb", chosen]:
-        o = order_by_score(res["scores"][n], 0)
-        top = o[: int(np.ceil(res["depth"] * len(ys)))]
-        sec[n] = 1000 * (ys[top][ts[top] == 1].mean() - ys[top][ts[top] == 0].mean())
+        sec[n] = spend_uplift_per_1000(ys, ts, res["scores"][n], res["depth"])
     sec["all"] = 1000 * (ys[ts == 1].mean() - ys[ts == 0].mean())
     p3["spend_per_1000_emails_at_depth"] = sec
     p3["breakeven_cost_per_email"] = {str(bd): breakeven_cost_per_email(ys, ts, res["scores"][chosen], bd)
@@ -235,7 +244,7 @@ def main():
         tally["chosen_qini_negative"] += h[c]["qini"] < 0
     p3["split_tally"] = tally
     result = {"run_id": run_id, "protocol_sha256": hashlib.sha256(proto).hexdigest(), "part1": p1, "part2": p2,
-              "part3": p3, "robustness": robustness, "runtime_seconds": None}
+              "part3": p3, "robustness": robustness, "environment": environment(), "runtime_seconds": None}
     plots.effect_sizes(eff, ROOT / "docs" / "effect_sizes.png")
     plots.bias_chart(p2, ROOT / "docs" / "bias_observational_vs_randomised.png")
     plots.qini_chart(res, LABELS, ROOT / "docs" / "qini_curves.png")

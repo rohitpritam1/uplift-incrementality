@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from uplift.models import ClassTransformation, TLearner, XLearner
+from uplift.models import ClassTransformation, SLearner, TLearner, XLearner
 from uplift.observational import build_observational, ipw_effect, naive_effect, selection_probability
 
 
@@ -60,3 +60,21 @@ def test_learners_rank_persuadable_customers_higher():
         model.fit(X, y, t)
         s = model.score(Xte)
         assert s[Xte[:, 0] > 0].mean() > s[Xte[:, 0] <= 0].mean() + 0.05, model.name
+
+
+def test_s_learner_and_logistic_t_learner_rank_persuadable_customers_higher():
+    # SLearner is the model the pipeline chose, so it needs its own check
+    X, y, t = _uplift_data()
+    Xte, _, _ = _uplift_data(5000, seed=9)
+    for model in [SLearner(), TLearner("logit")]:
+        model.fit(X, y, t)
+        s = model.score(Xte)
+        assert s[Xte[:, 0] > 0].mean() > s[Xte[:, 0] <= 0].mean() + 0.02, model.name
+
+
+def test_s_learner_score_is_prediction_with_email_minus_without():
+    X, y, t = _uplift_data(8000)
+    m = SLearner().fit(X, y, t)
+    p1 = m.m.predict_proba(SLearner._design(X[:50], 1.0))[:, 1]
+    p0 = m.m.predict_proba(SLearner._design(X[:50], 0.0))[:, 1]
+    assert np.allclose(m.score(X[:50]), p1 - p0)
